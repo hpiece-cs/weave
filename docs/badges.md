@@ -8,8 +8,8 @@ In the compose tree demos, each skill row shows one or more single-letter badges
 | Demo | Layout | Example |
 |---|---|---|
 | `demo/compose-workflow.js` (default) | `[complexity]\|[interactive]` | `Q\|I` |
-| `demo/compose-tree.js` | `[category]\|[complexity]\|[interactive]` | `W\|M\|I` |
-| `demo/compose-preview.js` | same fields, different placement | `[W] Q I` |
+| `demo/compose-tree.js` | `[complexity]\|[interactive]` | `M\|I` |
+| `demo/compose-preview.js` | `[category] [complexity] [interactive]`, different placement | `[W] Q I` |
 
 All values come from `core/scripts/discover.js` and are inferred from each SKILL.md's description, body size, and internal `Skill` invocations — there's no manual tagging.
 
@@ -41,9 +41,9 @@ Examples:
 - `I`: `superpowers:brainstorming`, `bmad:create-prd`
 - blank: `superpowers:test-driven-development`, `gsd:execute-phase`
 
-## 3. Category — skill "personality" (tree/preview only)
+## 3. Category — skill "personality" (compose-preview only)
 
-Source: demo-level `classify()` function (not in discover.js). Pattern-matches name + description.
+Source: demo-level classification (not in discover.js). Pattern-matches name + description. Only `compose-preview.js` still renders this badge — `compose-tree.js` dropped the category badge (it keeps a `u`-toggleable utility hide instead), and the default `compose-workflow.js` never showed it.
 
 | Badge | Color | Meaning | Example |
 |---|---|---|---|
@@ -52,6 +52,17 @@ Source: demo-level `classify()` function (not in discover.js). Pattern-matches n
 | `C` | yellow | **control** — session control flow | `gsd:rollback`, `gsd:pause-work`, `superpowers:receiving-code-review` |
 | `U` | dim | **utility** — config/helpers, hidden by default (`u` key toggles visibility) | `gsd:settings`, `gsd:help` |
 
+## 4. compose-workflow inline markers (0.3.0)
+
+The default picker (`demo/compose-workflow.js`) adds inline markers for skill relations and source filtering, beyond the badges above.
+
+| Marker | Where | Meaning |
+|---|---|---|
+| `〜N` | right of the skill name | The skill belongs to a **substitution group** (skills that do the same job) of size N. When 2+ of the group are checked it turns `〜N⚠` (yellow) — a "duplicate alternative" warning. |
+| `[n:source✓]` | the **source chip row** at the top | Per-source filter. `✓` = shown, dim = hidden. Toggle with number keys `1`–`9`, restore all with `0`, or press `f` for a focus mode (`←→` cursor, `Space` toggle, `Enter` solo). View-only — never changes what's checked or saved. |
+
+Prerequisite/companion hints are not badges — they appear as text on the **status line** when you select a skill, and `c` adds any missing prerequisites.
+
 ## Related non-badge fields
 
 Shown elsewhere in the UI (template header, detail view):
@@ -59,7 +70,7 @@ Shown elsewhere in the UI (template header, detail view):
 | Field | Values | Meaning |
 |---|---|---|
 | `[source]` | `superpowers`, `bmad`, `gsd`, `wds`, `gds`, `bmad-testarch`, `bmad-cis` | Owning plugin |
-| `phase` | Discovery, Requirements, Design, Planning, Implementation, Review/QA, Completion, Control, Other, Phase 0–8 | Workflow stage (used as group header in `compose-tree.js`) |
+| `phase` | Discovery, Requirements, Design, Planning, Implementation, Review/QA, Completion, Control, Other, Phase 0–8 | Fine-grained workflow stage and sort key; the `compose-workflow` picker groups these into 11 `composeStage` bands for its headers |
 | `defaultCheckpoint` | `auto`, `verify`, `decision` | After-step behavior: auto-advance / require user confirm / require user choice |
 | `compactionAware` | true / false | Skill handles its own context-compaction recovery (weave can inject lighter restore) |
 
@@ -71,4 +82,4 @@ Every compose demo prints a compact legend near the bottom — if in doubt, read
 Badges:  Q=quick  M=medium  F=full  ·  I=interactive
 ```
 
-(tree/preview add `W=workflow P=persona C=control`.)
+(`compose-preview` adds `W=workflow P=persona C=control`.)

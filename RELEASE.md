@@ -2,6 +2,30 @@
 
 > 한국어: [RELEASE_ko.md](RELEASE_ko.md)
 
+## v0.3.0 — Compose picker overhaul (simpler groups · skill relations · source filter)
+
+**Release date:** 2026-06-01
+
+A big pass over the `weave-compose` tree picker. Fine-grained phases are bundled into larger stages for an at-a-glance view, relationships between skills (prerequisite · companion · substitute) are surfaced on screen, and a new filter narrows the list by where each skill comes from.
+
+### Highlights
+
+- **Simpler compose groups (30 phases → 11 stages).** The picker now bundles the fine-grained 30 canonical phases into 11 compose stages (Start & Alignment · Discovery & Research · Requirements · Design · Planning · Test Strategy · Implementation · Review & QA · Release & User Validation · Retrospective & Evolution · Support & Other). The 30 phases remain as the sort key and detailed preset meta.
+- **Skill relation hints (prerequisite · companion · substitute).** Selecting a skill surfaces its prerequisites and frequently-paired companions on the status line, and `c` adds any missing prerequisites in one go. Skills that do the same job are grouped under a `〜N` marker, and picking two or more of them raises a "duplicate alternative" warning.
+- **Filter by source type.** The source chip row at the top narrows the tree by a skill's origin (`bmad`, `gsd`, `superpowers`, etc.). Toggle with number keys `1`–`9`, restore all with `0`. When sources run past nine, press `f` for a focus mode and cursor over any source with `←→` (`Space` toggles, `Enter` solos), then `Esc` to exit. The filter is view-only — what you've checked and saved stays intact.
+
+### Compatibility
+
+- Skill cache schema bumped (v10 → v12). The cache rebuilds automatically on next run; no manual action required.
+- No effect on saved-preset execution — these changes apply to the picker screen (display and selection) only.
+
+### Upgrade
+
+```bash
+git pull
+node install.js --target=<your-target>
+```
+
 ## v0.2.0 — Workflow listing improvements
 
 **Release date:** 2026-05-08

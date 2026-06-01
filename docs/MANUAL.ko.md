@@ -2,7 +2,7 @@
 
 > English: [MANUAL.md](MANUAL.md)
 
-Weave 는 에이전트 코딩 CLI 용 워크플로우 컴포저 — Claude Code, opencode, Gemini CLI, Copilot CLI 지원. 설치된 CLI 의 플러그인·익스텐션에서 스킬을 자동 디스커버해서 **재사용 가능한 preset**으로 엮고, step-by-step 실행을 오케스트레이션한다. 세션 상태를 파일시스템에 저장하기 때문에 컨텍스트 compaction·rollback·세션 간 재개가 가능하다.
+Weave 는 에이전트 코딩 CLI 용 워크플로우 컴포저 — Claude Code, opencode, Gemini CLI, Copilot CLI, Codex 지원. 설치된 CLI 의 플러그인·익스텐션에서 스킬을 자동 디스커버해서 **재사용 가능한 preset**으로 엮고, step-by-step 실행을 오케스트레이션한다. 세션 상태를 파일시스템에 저장하기 때문에 컨텍스트 compaction·rollback·세션 간 재개가 가능하다.
 
 ---
 
@@ -25,36 +25,43 @@ Weave 는 에이전트 코딩 CLI 용 워크플로우 컴포저 — Claude Code,
 
 ## 1. 설치
 
-**지원 CLI:** Claude Code, opencode, Gemini CLI, Copilot CLI. Codex CLI 는 지원하지 않는다 (어떤 설치 타겟의 스킬 루트와도 겹치지 않음).
+**지원 CLI:** Claude Code, opencode, Gemini CLI, Copilot CLI, Codex.
 
 weave 리포 디렉토리에서:
 
 ```bash
 node install.js                                       # 구성된 CLI 자동 감지
 node install.js --target=claude                       # Claude Code 만
+node install.js --target=codex                        # Codex, 전역 scope
+node install.js --target=codex --scope=project        # Codex, 현재 프로젝트만
 node install.js --target=claude,opencode,gemini       # 여러 타겟 명시
 node install.js --dry-run                             # 쓰기 없이 미리보기
 ```
 
 복사 위치:
 
-| 타겟 | 쓰는 경로 | 슬래시 |
+| 타겟 | 쓰는 경로 | 표면 |
 |---|---|---|
 | `claude` | `~/.claude/skills/weave-*/SKILL.md` | `/weave:<name>` |
 | `opencode` | `~/.config/opencode/command/weave-*.md` | `/weave-<name>` |
 | `gemini` | `~/.gemini/commands/weave/*.toml` | `/weave:<name>` |
+| `codex` | `~/.codex/skills/weave-*/SKILL.md` | `/skills`, `$skill-name` |
 
 런타임은 `~/.weave/bin/` (`$WEAVE_HOME` 로 오버라이드 가능).
 
 **Copilot CLI — claude 타겟에 포함.** Copilot 이 시작 시 `~/.claude/skills/` 를 스캔하도록 설계돼 있어, `--target=claude` 설치 하나로 동일한 13개 커맨드가 Copilot CLI 에도 `/weave-<name>` 형태로 노출된다. `--target=copilot` 플래그는 **없다** — 중복이기 때문.
 
-타겟은 `~/.claude/` · `~/.config/opencode/` · `~/.gemini/` 존재 여부로 자동 감지. 하나도 없으면 Claude Code 로 fallback. Codex CLI 는 read-only 어댑터(discover/detect 전용)라 `--target=codex` 는 거부된다.
+`--scope` 기본값은 `global` 이다. `--scope=project` 는 현재 `--target=codex` 에서만 유효하며 `<cwd>/.agents/skills/` 에 설치한다. Codex 전역 설치는 `~/.codex/skills/` 를 사용한다. 자동 감지 설치는 항상 `global` scope 를 사용한다.
+
+타겟은 `~/.claude/` · `~/.config/opencode/` · `~/.gemini/` · `~/.codex/` · `~/.agents/` 존재 여부로 자동 감지. 하나도 없으면 Claude Code 로 fallback.
 
 ### 제거
 
 ```bash
 node install.js --uninstall                           # 감지된 모든 CLI + ~/.weave/bin/ 삭제
 node install.js --uninstall --target=gemini           # 특정 CLI 만 (런타임 유지)
+node install.js --uninstall --target=codex            # Codex 전역 스킬만 제거
+node install.js --uninstall --target=codex --scope=project
 node install.js --uninstall --target=claude,opencode  # 여러 개
 node install.js --uninstall --dry-run                 # 미리보기
 ```
@@ -66,6 +73,7 @@ node install.js --uninstall --dry-run                 # 미리보기
 | `claude` | `~/.claude/skills/weave-*/` (Copilot CLI 가 참조하는 경로와 동일 — Copilot 에서도 같이 사라진다) |
 | `opencode` | `~/.config/opencode/command/weave-*.md` |
 | `gemini` | `~/.gemini/commands/weave/*.toml` + 빈 `weave/` 네임스페이스 디렉터리 |
+| `codex` | `~/.codex/skills/weave-*/` (`--scope=project` 이면 `<cwd>/.agents/skills/weave-*/`) |
 
 `~/.weave/workflows/` 는 **자동 삭제하지 않는다** — 전역 preset 이 들어있는 사용자 데이터. 직접 지우려면 `rm -rf ~/.weave/workflows`.
 
@@ -85,7 +93,16 @@ node install.js --uninstall --dry-run                 # 미리보기
 
 ## 3. 커맨드 레퍼런스
 
-지원 CLI 전부에서 슬래시 커맨드로 노출된다. Claude Code · Gemini CLI 는 `/weave:<name>` (네임스페이스 지원), opencode · Copilot CLI 는 `/weave-<name>` (평탄화).
+지원 CLI 전부에서 각자의 네이티브 명령 표면으로 노출된다. Claude Code · Gemini CLI 는 `/weave:<name>` (네임스페이스 지원), opencode · Copilot CLI 는 `/weave-<name>` (평탄화), Codex 는 `/skills` 와 Codex의 `$skill-name` 명시 호출 문법을 사용한다.
+
+Codex 예시:
+
+```text
+/skills
+$weave-run my-flow
+$weave-status
+$weave-compose
+```
 
 | 커맨드 | 용도 |
 |---|---|
@@ -103,6 +120,8 @@ node install.js --uninstall --dry-run                 # 미리보기
 | `/weave:edit-session` | **진행 중** 세션에서 pending 스텝 skip / 새 스킬 insert. session.json 만 수정, preset 원본은 유지. |
 | `/weave:help` | 적응형 도움말 (세션 활성 시 step 수준, 아니면 커맨드 맵). |
 
+Codex 에서는 위 표를 대응되는 skill 이름으로 읽으면 된다: `weave-compose`, `weave-list`, `weave-run`, `weave-status` 등. `/skills`에서 찾거나 Codex의 `$skill-name` 형태로 명시 호출하면 된다.
+
 ## 4. 처음부터 끝까지 워크스루
 
 ### preset 만들기
@@ -112,9 +131,13 @@ node install.js --uninstall --dry-run                 # 미리보기
 ```
 
 - 새 터미널 창이 뜸 (OS에 따라 Terminal.app / iTerm2 / gnome-terminal 등).
-- 픽커는 **디스커버된 모든 스킬을 프로젝트 생애주기 순서의 30개 canonical phase 그룹**으로 묶어 한 화면에 표시 (Onboarding → Alignment → Discovery → Research → Requirements 3종 → Design 4종 → Planning 3종 → Test Strategy → Implementation 2종 → Code Review → QA 계열 → CI/CD → User Testing → Integration & Ship → Retrospective → Milestone Close → Evolution) + 교차횡단 밴드 3종 (Control · Docs · Progress).
+- 픽커는 **디스커버된 모든 스킬을 프로젝트 생애주기 순서의 11개 compose 단계 그룹**으로 묶어 한 화면에 표시: 시작/정렬 → 탐색/리서치 → 요구사항 → 설계 → 계획 → 테스트 전략 → 구현 → 리뷰/QA → 출시/사용자 검증 → 회고/진화 → 지원/기타. (각 그룹은 더 세분된 30개 canonical phase 를 묶은 것이며, Control·Docs·Progress 같은 교차횡단·기타 항목은 '지원/기타' 로 모인다. 전체 매핑은 [§11](#11-stage-분류-체계-compose-그룹-기준) 참조.)
 - 각 그룹 내부는 방법론 우선순위 (`wds → bmad → bmad-testarch → bmad-cis → gds → gsd → superpowers`) → curated step 순서 → 알파벳 순으로 정렬.
 - `Up`/`Down` 으로 네비게이션 (`PageUp`/`PageDown` 은 10행 단위 점프), `+`/`-` (또는 `Right`/`Left`) 로 phase 그룹 펼침/접음 — skill 행에서 `Left` 는 부모 템플릿으로 점프, `Space` 또는 `Enter` 로 스킬 체크 (또는 `SAVE`/`QUIT` 액션 실행), `a` 로 현재 그룹 전체 토글, `r` 로 스킬 목록 다시 읽기(캐시 무시, 플러그인 추가·삭제 후 유용), `s` 로 `SAVE` 액션에 점프, `q` 또는 `Ctrl+C` 로 저장 없이 종료.
+- **소스(출처)별 필터** — 화면 상단의 소스 칩 줄에서 스킬 출처(`bmad`·`gsd`·`superpowers` 등)별로 트리를 걸러 본다.
+  - 숫자키 `1`~`9` 로 해당 번호 소스 토글, `0` 으로 전체 표시 복원.
+  - 소스가 10개를 넘어 숫자키로 닿지 않을 때는 `f` 로 **포커스 모드** 진입 — `Left`/`Right` 로 칩 커서를 옮기고(폭 초과 시 가로 스크롤), `Space` 로 포커스 소스 토글, `Enter` 로 해당 소스만 보기(솔로), `0` 으로 전체 복원, `Esc` 또는 `f` 로 모드 종료.
+  - 필터는 **보기에만 영향**을 준다 — 숨긴 소스의 스킬도 체크 상태가 유지되어 저장 결과에 그대로 포함되며, 숨겨진 체크 수는 `숨김 체크 N개` 로 표시된다.
 - `SAVE` 에서 `Enter` → preset 이름 + scope 입력 (기본 `project`).
 - 같은 scope 에 이름 충돌 시: `overwrite` / `rename` / `cancel` 선택.
 - 창 자동 종료 → CLI 에 `✓ Saved preset X` 표시.
@@ -279,17 +302,19 @@ node ~/.weave/bin/cli.js compose-pick [--session-checked=id1,id2,...]   # /weave
 
 ## 11. Stage 분류 체계 (compose 그룹 기준)
 
-Weave 의 discover 레이어는 모든 에이전틱 워크플로우 스킬을 **30개 canonical stage** 중 하나로 분류한다. compose 픽커의 그룹 축과 `discoverAll` 결과의 정렬 기준.
+Weave 의 discover 레이어는 모든 에이전틱 워크플로우 스킬을 **30개 canonical phase** 중 하나로 분류한다. 이 phase 는 `discoverAll` 결과의 정렬 기준이자 preset 에 저장되는 세부 메타다. compose 픽커 화면은 이 30개 phase 를 다시 **11개 compose 단계(composeStage) 그룹**으로 묶어 보여준다 (매핑은 `composeStageOf(phase)`).
 
-**메인 흐름 (project-time, 27개)**
+**compose 픽커 그룹 (11개, 생애주기 순)**
+시작/정렬 · 탐색/리서치 · 요구사항 · 설계 · 계획 · 테스트 전략 · 구현 · 리뷰/QA · 출시/사용자 검증 · 회고/진화 · 지원/기타
+
+**세부 canonical phase — 메인 흐름 (project-time, 27개)**
 Onboarding · Alignment · Discovery · Research · Requirements — Mapping · Requirements — Spec · Requirements — Validation · Design — UX · Design — Architecture · Design — Narrative/Content · Design — Asset Spec · Planning — Epics · Planning — Stories · Planning — Sprint · Test Strategy · Implementation — Dev · Implementation — Assets · Code Review · Test — Automation · QA — NFR · QA — Review/Trace · CI/CD · User Testing · Integration & Ship · Retrospective · Milestone Close · Evolution
 
-**교차횡단 밴드 (3개)**
+**세부 canonical phase — 교차횡단 밴드 (3개)**
 Control · Docs · Progress
 
-분류 파이프라인: `processStage` frontmatter → `OVERRIDE_TABLE` → `STAGE_KEYWORDS` → `'Other'`.
+phase 분류 파이프라인: `processStage` frontmatter → `OVERRIDE_TABLE` → `STAGE_KEYWORDS` → `'Other'`. 이후 `composeStageOf` 가 phase 를 위 11개 그룹으로 매핑한다.
 
 ## 12. 뱃지 레퍼런스
 
 compose UI는 각 스킬 옆에 2–3글자 뱃지를 표시함: `Q|I`, `W|M|I` 등. 전체 설명: [badges.ko.md](badges.ko.md) / [badges.md](badges.md).
-

@@ -68,6 +68,8 @@ When plugins are installed, Weave scans each `SKILL.md` and decides which phase 
 
 `/weave:compose` opens a tree picker in a new terminal window. You expand phases, check the skills you want, give it a name and a scope (project or global), and save. The output is a single JSON file — readable, committable, editable.
 
+When skills from many methodologies crowd the tree, a **source filter** narrows it down. Toggle sources with number keys `1`–`9` from the chip row at the top, or press `f` to enter a focus mode and use `←→` to cursor over any source (even past nine) and toggle it. `Enter` shows only that source (solo); `0` restores all. The filter is view-only — what you've checked and saved stays intact.
+
 **3. Run — a cycle that repeats per step**
 
 `/weave:run <name>` walks the preset one step at a time. Each step follows the same cycle:

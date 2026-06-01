@@ -217,6 +217,55 @@ description: Create the implementation plan for a phase and execute each story.
 Body.
 `
   );
+  // Codex — gstack-style skills with block-scalar descriptions and shared marker.
+  writeFile(
+    path.join(TEST_HOME, '.codex', 'skills', 'gstack-plan-eng-review', 'SKILL.md'),
+    `---
+name: plan-eng-review
+description: |
+  Eng manager-mode plan review. Lock in the execution plan — architecture,
+  data flow, diagrams, edge cases, test coverage, and performance.
+  Use when asked to "engineering review" or "lock in the plan". (gstack)
+---
+Body mentions architecture diagrams and technical plan review.
+`
+  );
+  writeFile(
+    path.join(TEST_HOME, '.codex', 'skills', 'gstack-qa', 'SKILL.md'),
+    `---
+name: qa
+description: |
+  Systematically QA test a web application and fix bugs found. Runs QA testing,
+  takes screenshots, re-verifies behavior, and produces a testing report.
+  Use when asked to "test this site" or "does this work?". (gstack)
+---
+Body mentions browser testing, screenshots, and health score.
+`
+  );
+  writeFile(
+    path.join(TEST_HOME, '.codex', 'skills', 'gstack-benchmark', 'SKILL.md'),
+    `---
+name: benchmark
+description: |
+  Performance regression detection. Establishes baselines for page load times,
+  Core Web Vitals, latency, resource sizes, and performance metrics.
+  Produces a performance report. (gstack)
+---
+Body compares before and after performance metrics.
+`
+  );
+  writeFile(
+    path.join(TEST_HOME, '.codex', 'skills', 'gstack-context-save', 'SKILL.md'),
+    `---
+name: context-save
+description: |
+  Save working context. Captures git state, decisions made, and remaining work
+  so any future session can resume later. Use when asked to "save progress".
+  (gstack)
+---
+Body writes a session handoff and progress context.
+`
+  );
   // Vendor-neutral — home ~/.agents/skills/ (shared: codex + opencode + copilot)
   writeFile(
     path.join(TEST_HOME, '.agents', 'skills', 'gsd-agents-home', 'SKILL.md'),
@@ -268,6 +317,25 @@ test('2. parseSkillMd returns empty name when frontmatter missing', () => {
   const out = discover.parseSkillMd('# No Frontmatter\n\nBody', '/y');
   assert.strictEqual(out.name, '');
   assert.strictEqual(out.description, '');
+});
+
+test('2a. parseSkillMd folds block-scalar description frontmatter', () => {
+  const out = discover.parseSkillMd(
+    `---
+name: gstack-qa
+description: |
+  Systematically QA test a web application.
+  Produces screenshots and a testing report.
+---
+
+# Body`,
+    '/gstack-qa/SKILL.md'
+  );
+  assert.strictEqual(out.name, 'gstack-qa');
+  assert.strictEqual(
+    out.description,
+    'Systematically QA test a web application. Produces screenshots and a testing report.'
+  );
 });
 
 // ─────────────── readInstalledPlugins (3) ────────────────
@@ -570,6 +638,8 @@ test('27. discoverAll(workflowOnly=true) returns expected filtered skills', () =
     workflowOnly: true,
     homeDir: TEST_HOME,
     cwd: TEST_CWD,
+    cli: 'claude',
+    persistRegistry: false,
   });
   const ids = skills.map((s) => s.id).sort();
 
@@ -631,6 +701,7 @@ test('27e. discoverAll(cli:"codex") skips .claude — no crossover', () => {
     homeDir: TEST_HOME,
     cwd: TEST_CWD,
     cli: 'codex',
+    persistRegistry: false,
   });
   const ids = skills.map((s) => s.id);
   assert.ok(ids.includes('gsd:codex-home'),     'codex home-skill visible');
@@ -638,6 +709,27 @@ test('27e. discoverAll(cli:"codex") skips .claude — no crossover', () => {
   assert.ok(ids.includes('gsd:agents-project'), 'agents project crossover');
   assert.ok(!ids.includes('bmad:create-prd'),   'no .claude crossover for codex');
   assert.ok(!ids.includes('gsd:plan-phase'),    'no claude commands for codex');
+});
+
+test('27e-1. discoverAll(cli:"codex") normalizes gstack marker source and avoids Other for scored phases', () => {
+  const skills = discover.discoverAll({
+    workflowOnly: true,
+    homeDir: TEST_HOME,
+    cwd: TEST_CWD,
+    cli: 'codex',
+    persistRegistry: false,
+  });
+  const byId = new Map(skills.map((s) => [s.id, s]));
+
+  assert.strictEqual(byId.get('gstack:plan-eng-review').source, 'gstack');
+  assert.strictEqual(byId.get('gstack:plan-eng-review').phase, 'Design — Architecture');
+  assert.strictEqual(byId.get('gstack:plan-eng-review').phaseSource, 'score');
+
+  assert.strictEqual(byId.get('gstack:qa').phase, 'User Testing');
+  assert.strictEqual(byId.get('gstack:benchmark').phase, 'QA — NFR');
+  assert.strictEqual(byId.get('gstack:context-save').phase, 'Progress');
+  assert.ok(!['gstack:plan-eng-review', 'gstack:qa', 'gstack:benchmark', 'gstack:context-save']
+    .some((id) => byId.get(id).phase === 'Other'));
 });
 
 test('27f. discoverAll(cli:"all") scans copilot + codex + vendor-neutral paths across CLIs', () => {
@@ -660,6 +752,8 @@ test('28. discoverAll(workflowOnly=false) skips filter, returns all valid', () =
     workflowOnly: false,
     homeDir: TEST_HOME,
     cwd: TEST_CWD,
+    cli: 'claude',
+    persistRegistry: false,
   });
   const ids = skills.map((s) => s.id);
   // Without filter, agent/settings/show also included
@@ -717,6 +811,29 @@ test('34. inferPhase fallback → "Other"', () => {
   const r = discover.inferPhase('mystery', 'Does something unclassified');
   assert.strictEqual(r.phase, 'Other');
   assert.strictEqual(r.explicit, false);
+  assert.strictEqual(r.source, 'fallback');
+});
+
+test('34a. inferPhase scoring classifies gstack-style QA without a name keyword', () => {
+  const r = discover.inferPhase(
+    'qa',
+    'Systematically QA test a web application, takes screenshots, re-verifies behavior, and produces a testing report.',
+    {
+      id: 'gstack:qa',
+      source: 'gstack',
+      body: 'Browser testing with screenshots and health score.',
+      path: '/home/.codex/skills/gstack-qa/SKILL.md',
+    }
+  );
+  assert.strictEqual(r.phase, 'User Testing');
+  assert.strictEqual(r.source, 'score');
+  assert.ok(r.score > 0);
+  assert.ok(r.evidence.includes('qa'));
+});
+
+test('34b. inferPhase scoring keeps ambiguous skills in Other', () => {
+  const r = discover.inferPhase('mystery', 'Does a useful thing somewhere');
+  assert.strictEqual(r.phase, 'Other');
   assert.strictEqual(r.source, 'fallback');
 });
 
@@ -893,6 +1010,8 @@ test('56. discoverAll: wds numeric-prefix skill classified by keyword + stageInd
     workflowOnly: true,
     homeDir: TEST_HOME,
     cwd: TEST_CWD,
+    cli: 'claude',
+    persistRegistry: false,
   });
   const wds = skills.find((s) => s.id === 'wds:0-test-phase');
   assert.ok(wds, 'wds-0-test-phase should be discovered as wds:0-test-phase');
@@ -933,6 +1052,24 @@ test('60. I1/I2 filter: still rejects pure query "Show X status"', () => {
   );
   assert.strictEqual(r.included, false);
   assert.match(r.reason, /E4/);
+});
+
+test('60a. E5 filter rejects non-workflow helper/router/control/meta entries', () => {
+  const cases = [
+    ['bmad-help', 'Use when user asks for help, bmad help, what to do next, or what to start with in BMad'],
+    ['bmad-party-mode', 'Use when user requests party mode'],
+    ['bmad-teach-me-testing', 'Use when user says "lets learn testing" or "I want to study test practices"'],
+    ['do', 'Route freeform text to the right GSD command automatically'],
+    ['next', 'Automatically advance to the next logical step in the GSD workflow'],
+    ['remove-workspace', 'Remove a GSD workspace and clean up worktrees'],
+    ['using-superpowers', 'Use when starting any conversation - establishes how to find and use skills, requiring Skill tool invocation before any response'],
+  ];
+
+  for (const [name, description] of cases) {
+    const c = discover.classifyComponent({ description, body: '' }, name);
+    assert.strictEqual(c.included, false, name);
+    assert.ok(c.signals.includes('E5'), name);
+  }
 });
 
 // ─────────── 3-layer classifier (Layer A/B/C) — (11) ───────────
@@ -980,6 +1117,24 @@ test('64. Layer A ②: OVERRIDE_TABLE handles verify-work → User Testing', () 
   );
   assert.strictEqual(r.phase, 'User Testing');
   assert.strictEqual(r.source, 'override');
+});
+
+test('64a. Other cleanup: review/build/planning/implementation outliers map to canonical phases', () => {
+  const cases = [
+    ['review-adversarial-general', 'Use when the user requests a critical review of something', {}, 'QA — Review/Trace'],
+    ['review', 'Request cross-AI peer review of phase plans from external AI CLIs', {}, 'QA — Review/Trace'],
+    ['workflow-builder', 'Use when the user requests to build a workflow, modify a workflow, quality check workflow, or analyze skill', {}, 'Planning — Stories'],
+    ['list-phase-assumptions', 'Surface Claude assumptions about a phase approach before planning', {}, 'Planning — Stories'],
+    ['review-backlog', 'Review and promote backlog items to active milestone', {}, 'Planning — Sprint'],
+    ['dispatching-parallel-agents', 'Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies', {}, 'Implementation — Dev'],
+    ['writing-skills', 'Use when creating new skills, editing existing skills, or verifying skills work before deployment', {}, 'Implementation — Dev'],
+  ];
+
+  for (const [name, description, options, expected] of cases) {
+    const r = discover.inferPhase(name, description, options);
+    assert.strictEqual(r.phase, expected, name);
+    assert.notStrictEqual(r.phase, 'Other', name);
+  }
 });
 
 test('65. Layer A ③: test-design → Test Strategy (not Design — UX)', () => {
@@ -1060,6 +1215,8 @@ test('72. discoverAll: Skill exposes phase, phaseExplicit, phaseSource, stageInd
     workflowOnly: true,
     homeDir: TEST_HOME,
     cwd: TEST_CWD,
+    cli: 'claude',
+    persistRegistry: false,
   });
   const prd = skills.find((s) => s.id === 'bmad:create-prd');
   assert.ok(prd, 'bmad:create-prd should exist');
@@ -1068,4 +1225,162 @@ test('72. discoverAll: Skill exposes phase, phaseExplicit, phaseSource, stageInd
   assert.strictEqual(prd.phaseSource, 'keyword');
   assert.strictEqual(typeof prd.stageIndex, 'number');
   assert.strictEqual(prd.stageIndex, discover.STAGE_INDEX['Requirements — Spec']);
+});
+
+test('72b. E0 curated exclusion: doc:first / doc:testing are not workflow candidates', () => {
+  const skills = discover.discoverAll({
+    workflowOnly: true,
+    homeDir: TEST_HOME,
+    cwd: TEST_CWD,
+    cli: 'claude',
+    persistRegistry: false,
+  });
+  assert.strictEqual(skills.find((s) => s.id === 'doc:first'), undefined);
+  assert.strictEqual(skills.find((s) => s.id === 'doc:testing'), undefined);
+  // classifyComponent: id 전달 시 제외, id 미전달 시 기존 분류 유지.
+  const parsed = { description: 'Use when implementing, refactoring; enforces document-first workflow before writing code', body: '' };
+  assert.strictEqual(discover.classifyComponent(parsed, 'first', 'doc:first').included, false);
+  assert.strictEqual(discover.classifyComponent(parsed, 'first', 'doc:first').reason, 'E0 curated non-workflow');
+  // id 없이 호출하면 큐레이션 제외가 적용되지 않는다(기존 호출 호환).
+  assert.strictEqual(discover.classifyComponent(parsed, 'first').reason !== 'E0 curated non-workflow', true);
+});
+
+test('73. macroStageOf: maps every STAGE_ORDER phase + Other into the 7 macro bands', () => {
+  const expected = {
+    'Onboarding': 'Discovery & Requirements',
+    'Alignment': 'Discovery & Requirements',
+    'Discovery': 'Discovery & Requirements',
+    'Research': 'Discovery & Requirements',
+    'Requirements — Mapping': 'Discovery & Requirements',
+    'Requirements — Spec': 'Discovery & Requirements',
+    'Requirements — Validation': 'Discovery & Requirements',
+    'Design — UX': 'Design & Planning',
+    'Design — Architecture': 'Design & Planning',
+    'Design — Narrative/Content': 'Design & Planning',
+    'Design — Asset Spec': 'Design & Planning',
+    'Planning — Epics': 'Design & Planning',
+    'Planning — Stories': 'Design & Planning',
+    'Planning — Sprint': 'Design & Planning',
+    'Test Strategy': 'Implementation',
+    'Implementation — Dev': 'Implementation',
+    'Implementation — Assets': 'Implementation',
+    'Code Review': 'Review & QA',
+    'Test — Automation': 'Review & QA',
+    'QA — NFR': 'Review & QA',
+    'QA — Review/Trace': 'Review & QA',
+    'CI/CD': 'Completion',
+    'User Testing': 'Completion',
+    'Integration & Ship': 'Completion',
+    'Retrospective': 'Completion',
+    'Milestone Close': 'Completion',
+    'Evolution': 'Completion',
+    'Control': 'Control & Recovery',
+    'Docs': 'Other',
+    'Progress': 'Other',
+    'Other': 'Other',
+  };
+  for (const phase of discover.STAGE_ORDER) {
+    assert.strictEqual(discover.macroStageOf(phase), expected[phase], `phase ${phase}`);
+  }
+  assert.strictEqual(discover.macroStageOf('Other'), 'Other');
+  assert.strictEqual(discover.macroStageOf(undefined), 'Other'); // 누락 phase → 기타
+  // 모든 macro 값은 MACRO_STAGES 안에 있어야 한다.
+  for (const phase of discover.STAGE_ORDER) {
+    assert.ok(discover.MACRO_STAGES.includes(discover.macroStageOf(phase)));
+  }
+});
+
+test('74. macroIndexOf: ascending index matching MACRO_STAGES order', () => {
+  assert.strictEqual(discover.macroIndexOf('Discovery'), discover.MACRO_INDEX['Discovery & Requirements']);
+  assert.strictEqual(discover.macroIndexOf('Control'), discover.MACRO_INDEX['Control & Recovery']);
+  // Discovery 계열은 Completion 계열보다 앞선다.
+  assert.ok(discover.macroIndexOf('Discovery') < discover.macroIndexOf('Retrospective'));
+});
+
+test('75. discoverAll: Skill exposes macroStage/macroIndex consistent with macroStageOf', () => {
+  const skills = discover.discoverAll({
+    workflowOnly: true,
+    homeDir: TEST_HOME,
+    cwd: TEST_CWD,
+    cli: 'claude',
+    persistRegistry: false,
+  });
+  assert.ok(skills.length > 0);
+  for (const s of skills) {
+    assert.strictEqual(s.macroStage, discover.macroStageOf(s.phase), `id ${s.id}`);
+    assert.strictEqual(s.macroIndex, discover.MACRO_INDEX[s.macroStage], `id ${s.id}`);
+  }
+  const prd = skills.find((s) => s.id === 'bmad:create-prd');
+  assert.strictEqual(prd.macroStage, 'Discovery & Requirements');
+});
+
+test('76. composeStageOf: maps every STAGE_ORDER phase + Other into the 11 compose bands', () => {
+  const expected = {
+    'Onboarding': 'Start & Alignment',
+    'Alignment': 'Start & Alignment',
+    'Discovery': 'Discovery & Research',
+    'Research': 'Discovery & Research',
+    'Requirements — Mapping': 'Requirements',
+    'Requirements — Spec': 'Requirements',
+    'Requirements — Validation': 'Requirements',
+    'Design — UX': 'Design',
+    'Design — Architecture': 'Design',
+    'Design — Narrative/Content': 'Design',
+    'Design — Asset Spec': 'Design',
+    'Planning — Epics': 'Planning',
+    'Planning — Stories': 'Planning',
+    'Planning — Sprint': 'Planning',
+    'Test Strategy': 'Test Strategy',
+    'Implementation — Dev': 'Implementation',
+    'Implementation — Assets': 'Implementation',
+    'Code Review': 'Review & QA',
+    'Test — Automation': 'Review & QA',
+    'QA — NFR': 'Review & QA',
+    'QA — Review/Trace': 'Review & QA',
+    'CI/CD': 'Release & User Validation',
+    'User Testing': 'Release & User Validation',
+    'Integration & Ship': 'Release & User Validation',
+    'Retrospective': 'Retrospective & Evolution',
+    'Milestone Close': 'Retrospective & Evolution',
+    'Evolution': 'Retrospective & Evolution',
+    'Control': 'Support & Other',
+    'Docs': 'Support & Other',
+    'Progress': 'Support & Other',
+    'Other': 'Support & Other',
+  };
+  assert.deepStrictEqual(discover.COMPOSE_STAGES, [
+    'Start & Alignment',
+    'Discovery & Research',
+    'Requirements',
+    'Design',
+    'Planning',
+    'Test Strategy',
+    'Implementation',
+    'Review & QA',
+    'Release & User Validation',
+    'Retrospective & Evolution',
+    'Support & Other',
+  ]);
+  for (const phase of discover.STAGE_ORDER) {
+    assert.strictEqual(discover.composeStageOf(phase), expected[phase], `phase ${phase}`);
+  }
+  assert.strictEqual(discover.composeStageOf('Other'), 'Support & Other');
+  assert.strictEqual(discover.composeStageOf(undefined), 'Support & Other');
+});
+
+test('77. discoverAll: Skill exposes composeStage/composeStageIndex consistent with composeStageOf', () => {
+  const skills = discover.discoverAll({
+    workflowOnly: true,
+    homeDir: TEST_HOME,
+    cwd: TEST_CWD,
+    cli: 'claude',
+    persistRegistry: false,
+  });
+  assert.ok(skills.length > 0);
+  for (const s of skills) {
+    assert.strictEqual(s.composeStage, discover.composeStageOf(s.phase), `id ${s.id}`);
+    assert.strictEqual(s.composeStageIndex, discover.COMPOSE_STAGE_INDEX[s.composeStage], `id ${s.id}`);
+  }
+  const prd = skills.find((s) => s.id === 'bmad:create-prd');
+  assert.strictEqual(prd.composeStage, 'Requirements');
 });

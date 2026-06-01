@@ -406,6 +406,16 @@ test('findSkill returns empty when nothing matches', () => {
   assert.strictEqual(result.suggestions.length, 0);
 });
 
+test('findSkill hides weave-provided exact matches and suggestions', () => {
+  const exact = runtime.findSkill('weave:compose');
+  assert.strictEqual(exact.exact, null);
+  assert.strictEqual(exact.suggestions.length, 0);
+
+  const suggestions = runtime.findSkill('weave');
+  assert.strictEqual(suggestions.exact, null);
+  assert.ok(suggestions.suggestions.every((skill) => !skill.id.startsWith('weave:')));
+});
+
 test('insertStep splices new step after given index', () => {
   makePreset('flow-ins');
   runtime.start('flow-ins');
@@ -428,6 +438,14 @@ test('insertStep returns skill-not-found with suggestions', () => {
   assert.strictEqual(result.reason, 'skill-not-found');
   assert.ok(Array.isArray(result.suggestions));
   assert.ok(result.suggestions.some((s) => s.id === 'superpowers:brainstorming'));
+});
+
+test('insertStep rejects weave-provided skills', () => {
+  makePreset('flow-ins-weave-hidden');
+  runtime.start('flow-ins-weave-hidden');
+  const result = runtime.insertStep('weave:compose', 1);
+  assert.strictEqual(result.status, 'error');
+  assert.strictEqual(result.reason, 'skill-not-found');
 });
 
 test('insertStep rejects insertion before current step', () => {

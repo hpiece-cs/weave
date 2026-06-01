@@ -81,28 +81,23 @@ function cmplxBadge(c) {
 const all = discover.discoverAll({ workflowOnly: false });
 for (const s of all) s.isUtility = isUtility(s);
 
-const INTEGRATED_STAGES = [
-  { name: 'Discovery & Requirements', name_ko: '발견 & 요구사항',
-    phases: new Set(['Discovery', 'Requirements', 'Phase 0', 'Phase 1']) },
-  { name: 'Design & Planning',       name_ko: '설계 & 계획',
-    phases: new Set(['Design', 'Planning', 'Phase 2', 'Phase 3', 'Phase 4']) },
-  { name: 'Implementation',          name_ko: '구현',
-    phases: new Set(['Implementation', 'Phase 5', 'Phase 6']) },
-  { name: 'Review & QA',             name_ko: '검증 & 리뷰',
-    phases: new Set(['Review/QA', 'Phase 7']) },
-  { name: 'Completion',              name_ko: '완료',
-    phases: new Set(['Completion', 'Phase 8']) },
-  { name: 'Control & Recovery',      name_ko: '제어 & 복구',
-    phases: new Set(['Control']) },
-  { name: 'Other',                   name_ko: '기타',
-    phases: new Set(['Other']) },
-];
+// macro 분류는 discover.js (MACRO_STAGES / s.macroStage) 가 단일 기준.
+// 라벨만 로컬에서 ko/en 으로 매핑한다 (compose-workflow 와 동일 분류).
+const MACRO_LABELS = {
+  ko: {
+    'Discovery & Requirements': '발견 & 요구사항',
+    'Design & Planning':        '설계 & 계획',
+    'Implementation':           '구현',
+    'Review & QA':              '검증 & 리뷰',
+    'Completion':               '완료',
+    'Control & Recovery':       '제어 & 복구',
+    'Other':                    '기타',
+  },
+  en: Object.fromEntries(discover.MACRO_STAGES.map((m) => [m, m])),
+};
 
-function stageOf(skill) {
-  for (const stage of INTEGRATED_STAGES) {
-    if (stage.phases.has(skill.phase)) return stage;
-  }
-  return INTEGRATED_STAGES[INTEGRATED_STAGES.length - 1];
+function macroLabelOf(macroStage) {
+  return (MACRO_LABELS[lang] && MACRO_LABELS[lang][macroStage]) || macroStage;
 }
 
 function sourceLabel(s) {
@@ -122,26 +117,29 @@ const state = {
 
 function rebuildTree() {
   const pool = state.showHidden ? all : all.filter((s) => !s.isUtility);
-  const byStage = new Map(INTEGRATED_STAGES.map((st) => [st.name, []]));
+  const byMacro = new Map(discover.MACRO_STAGES.map((m) => [m, []]));
   for (const s of pool) {
-    const stage = stageOf(s);
-    byStage.get(stage.name).push(s);
+    const m = s.macroStage || 'Other';
+    if (!byMacro.has(m)) byMacro.set(m, []);
+    byMacro.get(m).push(s);
   }
   const previousExpand = new Map(state.phases.map((p) => [p.name, p.expanded]));
-  state.phases = INTEGRATED_STAGES
-    .filter((st) => byStage.get(st.name).length > 0)
-    .map((st) => ({
-      name: lang === 'ko' ? st.name_ko : st.name,
-      expanded: previousExpand.get(lang === 'ko' ? st.name_ko : st.name)
-        ?? (st.name === 'Discovery & Requirements'),
-      skills: byStage.get(st.name).sort((a, b) => {
-        const aOrder = a.processOrder ?? a.lifecycleOrder ?? 999;
-        const bOrder = b.processOrder ?? b.lifecycleOrder ?? 999;
-        if (aOrder !== bOrder) return aOrder - bOrder;
-        if (a.source !== b.source) return a.source.localeCompare(b.source);
-        return a.id.localeCompare(b.id);
-      }),
-    }));
+  state.phases = discover.MACRO_STAGES
+    .filter((m) => (byMacro.get(m) || []).length > 0)
+    .map((m) => {
+      const label = macroLabelOf(m);
+      return {
+        name: label,
+        expanded: previousExpand.get(label) ?? (m === 'Discovery & Requirements'),
+        skills: byMacro.get(m).sort((a, b) => {
+          const aOrder = a.processOrder ?? a.lifecycleOrder ?? 999;
+          const bOrder = b.processOrder ?? b.lifecycleOrder ?? 999;
+          if (aOrder !== bOrder) return aOrder - bOrder;
+          if (a.source !== b.source) return a.source.localeCompare(b.source);
+          return a.id.localeCompare(b.id);
+        }),
+      };
+    });
 }
 
 function buildVisibleRows() {
@@ -366,11 +364,7 @@ function doSave() {
   const wantedStages = ['Discovery & Requirements', 'Design & Planning', 'Implementation', 'Review & QA', 'Completion'];
   const coveredStages = new Set();
   for (const phase of phases) {
-    for (const stage of INTEGRATED_STAGES) {
-      if (stage.phases.has(phase)) {
-        coveredStages.add(stage.name);
-      }
-    }
+    coveredStages.add(discover.macroStageOf(phase));
   }
   const miss = wantedStages.filter((w) => !coveredStages.has(w));
   if (miss.length) console.log(`${YELLOW}${t.phaseMissing}: ${miss.join(', ')}${RESET}`);

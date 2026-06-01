@@ -2,7 +2,7 @@
 
 > 한국어: [MANUAL.ko.md](MANUAL.ko.md)
 
-Weave is an agentic workflow composer for agentic coding CLIs — Claude Code, opencode, Gemini CLI, and Copilot CLI. It discovers skills installed across your CLI's plugins and extensions, lets you chain them into reusable **workflow presets**, and orchestrates their execution step-by-step — persisting state to the filesystem so you can survive context compaction, rollback, and resume across sessions.
+Weave is an agentic workflow composer for agentic coding CLIs — Claude Code, opencode, Gemini CLI, Copilot CLI, and Codex. It discovers skills installed across your CLI's plugins and extensions, lets you chain them into reusable **workflow presets**, and orchestrates their execution step-by-step — persisting state to the filesystem so you can survive context compaction, rollback, and resume across sessions.
 
 ---
 
@@ -25,36 +25,43 @@ Weave is an agentic workflow composer for agentic coding CLIs — Claude Code, o
 
 ## 1. Install
 
-**Supported CLIs:** Claude Code, opencode, Gemini CLI, Copilot CLI. Codex CLI is not supported (its skill roots don't overlap with any install target).
+**Supported CLIs:** Claude Code, opencode, Gemini CLI, Copilot CLI, and Codex.
 
 From the weave repo:
 
 ```bash
 node install.js                                       # auto-detect configured CLIs
 node install.js --target=claude                       # Claude Code only
+node install.js --target=codex                        # Codex, global scope
+node install.js --target=codex --scope=project        # Codex, current project only
 node install.js --target=claude,opencode,gemini       # explicit multi-target
 node install.js --dry-run                             # preview only
 ```
 
 Copies:
 
-| Target | Writes to | Slash form |
+| Target | Writes to | Surface |
 |---|---|---|
 | `claude` | `~/.claude/skills/weave-*/SKILL.md` | `/weave:<name>` |
 | `opencode` | `~/.config/opencode/command/weave-*.md` | `/weave-<name>` |
 | `gemini` | `~/.gemini/commands/weave/*.toml` | `/weave:<name>` |
+| `codex` | `~/.codex/skills/weave-*/SKILL.md` | `/skills`, `$skill-name` |
 
 Plus the runtime → `~/.weave/bin/` (override via `$WEAVE_HOME`).
 
 **Copilot CLI — implicit via claude.** Copilot scans `~/.claude/skills/` at startup, so a `--target=claude` install surfaces the same 13 commands inside Copilot CLI as `/weave-<name>`. There is **no** `--target=copilot` flag; it would be redundant.
 
-Targets are auto-detected by the presence of `~/.claude/`, `~/.config/opencode/`, and `~/.gemini/`. When none are detected, Claude Code is installed as a fallback. Codex CLI has a read-only adapter (used only by discover/detect) and will refuse `--target=codex`.
+`--scope` defaults to `global`. `--scope=project` is currently valid only for `--target=codex`, and installs to `<cwd>/.agents/skills/`. Global Codex installs go to `~/.codex/skills/`. Auto-detect install always uses `global`.
+
+Targets are auto-detected by the presence of `~/.claude/`, `~/.config/opencode/`, `~/.gemini/`, `~/.codex/`, and `~/.agents/`. When none are detected, Claude Code is installed as a fallback.
 
 ### Uninstall
 
 ```bash
 node install.js --uninstall                           # remove every detected CLI + ~/.weave/bin/
 node install.js --uninstall --target=gemini           # remove one CLI (runtime stays)
+node install.js --uninstall --target=codex            # remove Codex global skills only
+node install.js --uninstall --target=codex --scope=project
 node install.js --uninstall --target=claude,opencode  # remove several
 node install.js --uninstall --dry-run                 # preview
 ```
@@ -66,6 +73,7 @@ Removal scope per target:
 | `claude` | `~/.claude/skills/weave-*/` (this is the same path Copilot CLI reads — Copilot loses the commands too) |
 | `opencode` | `~/.config/opencode/command/weave-*.md` |
 | `gemini` | `~/.gemini/commands/weave/*.toml` + the empty `weave/` namespace dir |
+| `codex` | `~/.codex/skills/weave-*/` (`--scope=project`이면 `<cwd>/.agents/skills/weave-*/`) |
 
 `~/.weave/workflows/` is **never** removed automatically — it holds your saved global presets. Delete manually (`rm -rf ~/.weave/workflows`) only if you want those gone.
 
@@ -85,7 +93,16 @@ To re-install after an update, run `node install.js` again — it's idempotent.
 
 ## 3. Command reference
 
-All commands are exposed as slash commands on every supported CLI. Claude Code and Gemini CLI render them as `/weave:<name>` (namespace-aware); opencode and Copilot CLI render them as `/weave-<name>` (flat menu).
+All commands are exposed through each CLI's native command surface. Claude Code and Gemini CLI render them as `/weave:<name>` (namespace-aware); opencode and Copilot CLI render them as `/weave-<name>` (flat menu); Codex exposes them as native skills under `/skills` and supports explicit skill mentions with its `$skill-name` syntax.
+
+Codex examples:
+
+```text
+/skills
+$weave-run my-flow
+$weave-status
+$weave-compose
+```
 
 | Command | Purpose |
 |---|---|
@@ -103,6 +120,8 @@ All commands are exposed as slash commands on every supported CLI. Claude Code a
 | `/weave:edit-session` | Modify the **active** session — skip pending steps or insert new ones. Touches `session.json` only; preset template stays intact. |
 | `/weave:help` | Adaptive help (step-level when active, command map otherwise). |
 
+For Codex, map these command rows to the corresponding skill names: `weave-compose`, `weave-list`, `weave-run`, `weave-status`, and so on. Browse them with `/skills`, or mention them with Codex's `$skill-name` form.
+
 ## 4. End-to-end walkthrough
 
 ### Create a preset
@@ -112,9 +131,13 @@ All commands are exposed as slash commands on every supported CLI. Claude Code a
 ```
 
 - A new terminal window pops up (Terminal.app / iTerm2 / gnome-terminal / etc. depending on OS).
-- The picker shows **all discovered skills grouped by 30 canonical phase stages** in project-time order (Onboarding → Alignment → Discovery → Research → Requirements → Design → Planning → Test Strategy → Implementation → Review → QA → CI/CD → User Testing → Ship → Retrospective → Milestone Close → Evolution), plus three cross-cutting bands (Control · Docs · Progress).
+- The picker shows **all discovered skills grouped into 11 compose stages** in project-time order: Start & Alignment → Discovery & Research → Requirements → Design → Planning → Test Strategy → Implementation → Review & QA → Release & User Validation → Retrospective & Evolution → Support & Other. (Each group bundles the finer 30 canonical phases; cross-cutting and leftover items like Control · Docs · Progress fall under "Support & Other" — see [§11](#11-stage-taxonomy-compose-grouping) for the full mapping.)
 - Within each group, skills are sorted by methodology priority (`wds → bmad → bmad-testarch → bmad-cis → gds → gsd → superpowers`), then curated step order, then alphabetically.
 - Navigate with `Up`/`Down` (or `PageUp`/`PageDown` to jump 10 rows); `+`/`-` (or `Right`/`Left`) expand/collapse a phase group — `Left` on a skill row jumps back to its parent template; `Space` or `Enter` toggles a skill (or activates `SAVE`/`QUIT`); `a` toggles-all in the focused group; `r` reloads the skill list (ignores cache — useful after installing/removing plugins); `s` jumps to the `SAVE` action; `q` or `Ctrl+C` quits without saving.
+- **Filter by source** — the source chip row at the top narrows the tree by a skill's origin (`bmad`, `gsd`, `superpowers`, etc.).
+  - Number keys `1`–`9` toggle that source; `0` restores all.
+  - When sources run past nine (out of reach for number keys), press `f` to enter **focus mode** — `Left`/`Right` move a chip cursor (the row scrolls horizontally when it overflows), `Space` toggles the focused source, `Enter` shows only that source (solo), `0` restores all, and `Esc` or `f` exits the mode.
+  - The filter is **view-only** — skills under a hidden source keep their checked state and remain in the saved preset; the count of hidden-but-checked skills is shown as `hidden checked N`.
 - `Enter` on `SAVE` → asks for preset name + scope (`project` default).
 - If name conflicts in that scope: choose `overwrite` / `rename` / `cancel`.
 - Window closes automatically; your CLI shows `✓ Saved preset X`.
@@ -280,17 +303,19 @@ Edit by hand anytime, or via `/weave:manage`.
 
 ## 11. Stage taxonomy (compose grouping)
 
-Weave's discover layer classifies every Agentic Workflow skill into one of 30 canonical stages used for grouping in the compose picker and for intra-stage sorting in `discoverAll` output:
+Weave's discover layer classifies every Agentic Workflow skill into one of **30 canonical phases** — the intra-stage sort key in `discoverAll` output and the detailed meta stored in a preset. The compose picker screen then bundles those 30 phases into **11 compose stages (composeStage)** for display (mapping via `composeStageOf(phase)`).
 
-**Main flow (project-time, 27)**
+**Compose picker groups (11, project-time order)**
+Start & Alignment · Discovery & Research · Requirements · Design · Planning · Test Strategy · Implementation · Review & QA · Release & User Validation · Retrospective & Evolution · Support & Other
+
+**Canonical phases — main flow (project-time, 27)**
 Onboarding · Alignment · Discovery · Research · Requirements — Mapping · Requirements — Spec · Requirements — Validation · Design — UX · Design — Architecture · Design — Narrative/Content · Design — Asset Spec · Planning — Epics · Planning — Stories · Planning — Sprint · Test Strategy · Implementation — Dev · Implementation — Assets · Code Review · Test — Automation · QA — NFR · QA — Review/Trace · CI/CD · User Testing · Integration & Ship · Retrospective · Milestone Close · Evolution
 
-**Cross-cutting bands (3)**
+**Canonical phases — cross-cutting bands (3)**
 Control · Docs · Progress
 
-Classification pipeline: `processStage` frontmatter → `OVERRIDE_TABLE` → `STAGE_KEYWORDS` → `'Other'`.
+Phase classification pipeline: `processStage` frontmatter → `OVERRIDE_TABLE` → `STAGE_KEYWORDS` → `'Other'`. Then `composeStageOf` maps each phase into one of the 11 groups above.
 
 ## 12. Badges reference
 
 The compose UI shows 2-3 letter badges next to each skill: `Q|I`, `W|M|I`, etc. Full reference: [badges.md](badges.md) / [badges.ko.md](badges.ko.md).
-
